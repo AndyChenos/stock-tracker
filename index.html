@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>链接· 实时行情</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      background-color: #f9fafb;
+      color: #333;
+      line-height: 1.4;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    /* ✅ 主容器：占满全屏宽度 */
+    .container {
+      margin: 0 auto;
+      padding: 12px;
+      width: 100%;
+      max-width: 100%;
+    }
+
+    h2 {
+      text-align: center;
+      margin: 12px 0 16px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    /* 顶部按钮栏 */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    /* 底部按钮栏 */
+    .bottom-bar {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    /* 通用按钮样式 */
+    .btn {
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: bold;
+      text-align: center;
+      flex: 1;
+      min-height: 48px; /* 触控友好 */
+    }
+
+    .btn-refresh-all { background-color: #17a7b8; color: white; }
+    .btn-add-stock { background-color: #4a90e2; color: white; }
+    .btn-toggle.on { background-color: #28a745; color: white; }
+    .btn-toggle.off { background-color: #ffc107; color: #212529; }
+
+    /* 股票项 */
+    .stock-item {
+      margin-bottom: 12px;
+      padding: 12px;
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+      font-size: 13px;
+      /* ✅ 确保不超出容器宽度 */
+      max-width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .view-mode {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .info-line {
+      flex: 1;
+      word-break: break-all;
+      min-width: 0;
+    }
+
+    .add-btn {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background-color: #4a90e2;
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .edit-mode {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    input {
+      padding: 8px 10px;
+      width: 120px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+
+    button:not(.btn) {
+      padding: 6px 10px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .btn-save { background-color: #28a745; color: white; }
+    .btn-cancel { background-color: #dc3545; color: white; }
+    .btn-delete {
+      background-color: #dc3545;
+      color: white;
+      font-size: 12px;
+      padding: 4px 8px;
+    }
+
+    .error { color: #e74c3c; }
+    .retry-btn {
+      background: #ffc107;
+      color: #212529;
+      font-size: 12px;
+      padding: 4px 8px;
+      margin-left: 6px;
+    }
+
+    /* 下拉刷新指示器（可选） */
+    #pullIndicator {
+      text-align: center;
+      font-size: 12px;
+      color: #888;
+      margin-bottom: 8px;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+
+    @media (max-width: 480px) {
+      .container { padding: 10px; }
+      .btn { font-size: 14px; padding: 10px; }
+      h2 { font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h2>链接· 实时行情</h2>
+    
+    <!-- 下拉刷新提示 -->
+    <div id="pullIndicator">↓ 下拉刷新</div>
+
+    <!-- 顶部按钮 -->
+    <div class="top-bar">
+      <button id="autoRefreshToggle" class="btn btn-toggle"></button>
+      <button id="voiceToggle" class="btn btn-toggle" style="display:none;"></button>
+    </div>
+
+    <!-- 股票列表 -->
+    <div id="stockList"></div>
+
+    <!-- 底部按钮 -->
+    <div class="bottom-bar">
+      <button class="btn btn-refresh-all" onclick="manualRefresh()">🔄 手动刷新</button>
+      <button class="btn btn-add-stock" onclick="addNewStock()">➕ 添加股票</button>
+    </div>
+
+    <p style="text-align:center; font-size:12px; color:#888; margin-top:20px;">
+      💡链接· ExcelVBA大作手扩展建模
+    </p>
+  </div>
+
+  <!-- ✅ 自定义删除确认弹窗 -->
+  <div id="customConfirm" style="
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 1000;
+    justify-content: center;
+    align-items: center;
+  ">
+    <div style="
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      text-align: center;
+      max-width: 80%;
+      width: 280px; /* ✅ 弹窗宽度保持 280px */
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    ">
+      <div style="font-size: 18px; margin-bottom: 16px;">删除</div>
+      <div style="display: flex; gap: 12px; justify-content: center;">
+        <button id="confirmYes" style="
+          flex: 1; padding: 10px; border: none; border-radius: 8px;
+          background: #dc3545; color: white; font-size: 16px;
+        ">确定</button>
+        <button id="confirmNo" style="
+          flex: 1; padding: 10px; border: none; border-radius: 8px;
+          background: #e9ecef; color: #333; font-size: 16px;
+        ">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ========== 配置 ==========
+    const defaultStocks = ["sh000001", "sz000001", "sz300750", "sh601318", "sz002475", "sh688981", "sh600519", "sh600036"];
+    let stockCodes = JSON.parse(localStorage.getItem('stockCodes')) || [...defaultStocks];
+    let stockCache = {}; // ✅ 新增：缓存每个股票的最新成功行情
+    let voiceEnabled = JSON.parse(localStorage.getItem('voiceEnabled')) ?? true;
+    let autoRefreshEnabled = JSON.parse(localStorage.getItem('autoRefreshEnabled')) ?? true;
+    let speechAllowed = false;
+    let autoRefreshInterval = null;
+    const REFRESH_INTERVAL = 6000; // 6秒
+
+    // ========== 市场检测 ==========
+    function detectMarket(code) {
+      if (!/^\d{6}$/.test(code)) return null;
+
+      const first3 = code.substring(0, 3);
+      const first2 = code.substring(0, 2);
+
+      if (['000', '001', '002', '003', '004', '300', '301'].includes(first3)) {
+        return 'sz';
+      }
+      if (['600', '601', '603', '605', '688', '560'].includes(first2) || ['60', '90'].includes(first2)) {
+        return 'sh';
+      }
+
+      return null;
+    }
+
+    // ========== 下拉刷新逻辑 ==========
+    let startY = 0;
+    let currentY = 0;
+    let isDragging = false;
+    const pullThreshold = 80; // 下拉超过80px触发
+    const indicator = document.getElementById('pullIndicator');
+
+    document.addEventListener('touchstart', (e) => {
+      if (window.scrollY === 0) {
+        startY = e.touches[0].pageY;
+        isDragging = true;
+        indicator.style.opacity = '1';
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!isDragging) return;
+      currentY = e.touches[0].pageY;
+      const diff = currentY - startY;
+      if (diff > 0) {
+        // 阻止默认下拉（如 Safari 刷新）
+        e.preventDefault();
+        // 可选：动态改变提示透明度
+      }
+    }, { passive: false });
+
+    document.addEventListener('touchend', () => {
+      if (isDragging && currentY - startY > pullThreshold) {
+        manualRefresh();
+      }
+      isDragging = false;
+      indicator.style.opacity = '0';
+    });
+
+    // ========== 交易时间判断 ==========
+    function isTradingTime() {
+      const now = new Date();
+      const dayOfWeek = now.getDay();
+      const hours = now.getHours();
+      const minutes = now.getMinutes();
+      const totalMinutes = hours * 60 + minutes;
+
+      if (dayOfWeek === 0 || dayOfWeek === 6) return false;
+
+      const morningStart = 9 * 60 + 30;
+      const morningEnd = 11 * 60 + 30;
+      const afternoonStart = 13 * 60;
+      const afternoonEnd = 15 * 60;
+
+      return (totalMinutes >= morningStart && totalMinutes <= morningEnd) ||
+             (totalMinutes >= afternoonStart && totalMinutes <= afternoonEnd);
+    }
+
+    // ========== 初始化 ==========
+    function initToggles() {
+      const voiceBtn = document.getElementById('voiceToggle');
+      if ('speechSynthesis' in window) {
+        voiceBtn.style.display = 'block';
+        updateVoiceButton();
+        voiceBtn.onclick = () => {
+          voiceEnabled = !voiceEnabled;
+          localStorage.setItem('voiceEnabled', JSON.stringify(voiceEnabled));
+          updateVoiceButton();
+        };
+      }
+
+      const autoBtn = document.getElementById('autoRefreshToggle');
+      updateAutoRefreshButton();
+      autoBtn.onclick = () => {
+        autoRefreshEnabled = !autoRefreshEnabled;
+        localStorage.setItem('autoRefreshEnabled', JSON.stringify(autoRefreshEnabled));
+        updateAutoRefreshButton();
+        toggleAutoRefresh();
+      };
+    }
+
+    function updateVoiceButton() {
+      const btn = document.getElementById('voiceToggle');
+      btn.textContent = `🎙️ 语音：${voiceEnabled ? '开' : '关'}`;
+      btn.className = `btn btn-toggle ${voiceEnabled ? 'on' : 'off'}`;
+    }
+
+    function updateAutoRefreshButton() {
+      const btn = document.getElementById('autoRefreshToggle');
+      btn.textContent = `🔁 自动刷新：${autoRefreshEnabled ? '开' : '关'}`;
+      btn.className = `btn btn-toggle ${autoRefreshEnabled ? 'on' : 'off'}`;
+    }
+
+    function speak(text) {
+      if (!voiceEnabled || !('speechSynthesis' in window) || !speechAllowed || !text) return;
+      speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'zh-CN';
+      utterance.rate = 1.0;
+      const voices = speechSynthesis.getVoices();
+      const cnVoice = voices.find(v => v.lang.startsWith('zh-CN'));
+      if (cnVoice) utterance.voice = cnVoice;
+      speechSynthesis.speak(utterance);
+    }
+
+    function activateSpeech() {
+      if (!speechAllowed) speechAllowed = true;
+    }
+
+    // ========== 自动刷新控制 ==========
+    function toggleAutoRefresh() {
+      if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+      }
+      if (autoRefreshEnabled && isTradingTime()) {
+        autoRefreshInterval = setInterval(() => {
+          if (!document.hidden) manualRefresh();
+        }, REFRESH_INTERVAL);
+      }
+      updateAutoRefreshButton();
+    }
+
+    function saveToStorage() {
+      localStorage.setItem('stockCodes', JSON.stringify(stockCodes));
+    }
+
+    // ========== 渲染 ==========
+    function renderStocks() {
+      const listEl = document.getElementById("stockList");
+      listEl.innerHTML = "";
+
+      stockCodes.forEach((code, index) => {
+        const item = document.createElement("div");
+        item.className = "stock-item";
+        // ✅ 新增：如果code存在且不为空，显示code本身；否则显示“点击编辑”
+        const initialDisplay = code ? (stockCache[code] || code) : '点击编辑';
+        item.innerHTML = `
+          <div class="view-mode" data-index="${index}">
+            <div class="info-line">${initialDisplay}</div>
+            <div class="add-btn">+</div>
+          </div>
+          <div class="edit-mode" style="display:none;" data-index="${index}">
+            <input type="text" value="${code}" autocomplete="off" />
+            <button class="btn-save">确定</button>
+            <button class="btn-cancel">取消</button>
+            ${stockCodes.length > 1 ? `<button class="btn-delete">×</button>` : ''}
+          </div>
+        `;
+        listEl.appendChild(item);
+      });
+
+      setupEventListeners();
+    }
+
+    function setupEventListeners() {
+      const list = document.getElementById('stockList');
+
+      list.querySelectorAll('.view-mode .add-btn').forEach((btn, i) => {
+        btn.onclick = () => enterEditMode(i);
+      });
+
+      list.querySelectorAll('.edit-mode').forEach((editDiv, index) => {
+        const saveBtn = editDiv.querySelector('.btn-save');
+        const cancelBtn = editDiv.querySelector('.btn-cancel');
+        const deleteBtn = editDiv.querySelector('.btn-delete');
+        const input = editDiv.querySelector('input');
+
+        if (saveBtn) saveBtn.onclick = () => saveCode(index);
+        if (cancelBtn) cancelBtn.onclick = () => cancelEdit(index);
+        if (deleteBtn) deleteBtn.onclick = () => removeStock(index);
+
+        input.addEventListener('keypress', (e) => {
+          if (e.key === 'Enter') saveCode(index);
+        });
+      });
+    }
+
+    // ========== 删除函数（自定义弹窗）==========
+    let pendingDeleteIndex = null;
+
+    function removeStock(index) {
+      activateSpeech();
+      if (stockCodes.length <= 1) {
+        alert("至少保留一个！");
+        return;
+      }
+
+      // 显示自定义弹窗
+      pendingDeleteIndex = index;
+      document.getElementById('customConfirm').style.display = 'flex';
+    }
+
+    // 绑定弹窗按钮事件
+    document.getElementById('confirmYes').onclick = function() {
+      const index = pendingDeleteIndex;
+      if (index !== null) {
+        stockCodes.splice(index, 1);
+        saveToStorage();
+        renderStocks();
+        manualRefresh();
+      }
+      document.getElementById('customConfirm').style.display = 'none';
+      pendingDeleteIndex = null;
+    };
+
+    document.getElementById('confirmNo').onclick = function() {
+      document.getElementById('customConfirm').style.display = 'none';
+      pendingDeleteIndex = null;
+    };
+
+    // ========== 添加股票（不刷新其他项）==========
+    function addNewStock() {
+      activateSpeech();
+      stockCodes.push('');
+      saveToStorage();
+      // ✅ 不再调用 renderStocks()，而是直接添加新项
+      const listEl = document.getElementById("stockList");
+      const index = stockCodes.length - 1;
+      const item = document.createElement("div");
+      item.className = "stock-item";
+      item.innerHTML = `
+        <div class="view-mode" data-index="${index}">
+          <div class="info-line">点击编辑</div>
+          <div class="add-btn">+</div>
+        </div>
+        <div class="edit-mode" style="display:none;" data-index="${index}">
+          <input type="text" value="" autocomplete="off" />
+          <button class="btn-save">确定</button>
+          <button class="btn-cancel">取消</button>
+          <button class="btn-delete">×</button>
+        </div>
+      `;
+      listEl.appendChild(item);
+      setupEventListeners();
+      enterEditMode(index);
+    }
+
+    function enterEditMode(index) {
+      activateSpeech();
+      document.querySelectorAll('.view-mode')[index].style.display = "none";
+      document.querySelectorAll('.edit-mode')[index].style.display = "flex";
+    }
+
+    function cancelEdit(index) {
+      activateSpeech();
+      document.querySelectorAll('.view-mode')[index].style.display = "flex";
+      document.querySelectorAll('.edit-mode')[index].style.display = "none";
+    }
+
+    // ========== 保存代码（含智能判断）==========
+    function saveCode(index) {
+      activateSpeech();
+      const input = document.querySelectorAll('.edit-mode input')[index];
+      let newCode = input.value.trim();
+
+      if (!newCode) {
+        alert("代码不能为空！");
+        return;
+      }
+
+      if (/^\d{6}$/.test(newCode)) {
+        const market = detectMarket(newCode);
+        if (market) {
+          newCode = market + newCode;
+        } else {
+          alert("未知的股票代码格式");
+          return;
+        }
+      } else {
+        if (!/^(sh|sz)\d{6}$/.test(newCode)) {
+          // 含字母，仅保存
+          stockCodes[index] = newCode;
+          saveToStorage();
+          cancelEdit(index);
+          return;
+        }
+      }
+
+      stockCodes[index] = newCode;
+      saveToStorage();
+      cancelEdit(index);
+      queryStock(newCode, index);
+    }
+
+    // ========== 行情获取（含错误处理）==========
+    function queryStock(code, index) {
+      const infoEl = document.querySelectorAll('.view-mode .info-line')[index];
+      if (!code.trim()) {
+        infoEl.innerHTML = "<span class='error'>代码为空</span>";
+        return;
+      }
+
+      const proxyUrl = "https://api.allorigins.win/raw?url=";
+      const targetUrl = `http://qt.gtimg.cn/q=s_${code}`;
+      const fullUrl = proxyUrl + encodeURIComponent(targetUrl);
+
+      fetch(fullUrl)
+        .then(response => response.ok ? response.arrayBuffer() : Promise.reject("代理失败"))
+        .then(buffer => {
+          const decoder = new TextDecoder('gbk');
+          const scriptText = decoder.decode(buffer);
+          eval(scriptText);
+
+          const varName = "v_s_" + code;
+          const data = window[varName];
+          if (!data || data.split("~").length < 10) throw new Error("数据无效");
+
+          const e = data.split("~");
+          const name = e[1] || "未知";
+          const price = e[3] || "--";
+          const change = e[4] || "--";
+          const percent = e[5] ? e[5] + "%" : "--";
+          const volume = e[6] ? (parseInt(e[6]) / 100).toLocaleString() + "" : "--";
+
+          // ✅ 成功后才更新缓存
+          const successContent = `${name} (${code})<br>最新：${price} | 涨跌：${change} (${percent}) | Vol：${volume}`;
+          stockCache[code] = successContent;
+          infoEl.innerHTML = successContent;
+
+          const changeNum = parseFloat(change);
+          if (!isNaN(changeNum) && changeNum !== 0 && speechAllowed) {
+            if (!isTradingTime()) {
+              if (voiceEnabled) {
+                voiceEnabled = false;
+                localStorage.setItem('voiceEnabled', JSON.stringify(voiceEnabled));
+                updateVoiceButton();
+              }
+            } else {
+              const direction = changeNum > 0 ? "上涨" : "下跌";
+              const absChange = Math.abs(changeNum).toFixed(2);
+              speak(`${name}${direction}${absChange}元`);
+            }
+          }
+        })
+        .catch(err => {
+          console.error("行情加载失败:", code, err);
+          // ✅ 失败时，保持原有内容（从缓存恢复，如果没有缓存则显示原代码）
+          if (stockCache[code]) {
+            infoEl.innerHTML = stockCache[code];
+          } else {
+            infoEl.innerHTML = code; // 如果从未加载成功过，至少显示代码
+          }
+        });
+    }
+
+    // ========== 手动刷新（只刷新有代码的项）==========
+    function manualRefresh() {
+      activateSpeech();
+      stockCodes.forEach((code, index) => {
+        if (code.trim()) {
+          queryStock(code, index);
+        } else {
+          document.querySelectorAll('.view-mode .info-line')[index].innerHTML = "<span class='error'>代码为空</span>";
+        }
+      });
+
+      if (autoRefreshEnabled && autoRefreshInterval && !isTradingTime()) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+        updateAutoRefreshButton();
+      }
+    }
+
+    // ========== 启动 ==========
+    window.onload = () => {
+      initToggles();
+      renderStocks();
+      manualRefresh();
+      toggleAutoRefresh();
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          toggleAutoRefresh();
+        }
+      });
+
+      if ('speechSynthesis' in window) {
+        setTimeout(() => speechSynthesis.getVoices(), 500);
+      }
+    };
+
+    window.onbeforeunload = () => {
+      if (autoRefreshInterval) clearInterval(autoRefreshInterval);
+    };
+  </script>
+
+</body>
+</html>
